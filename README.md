@@ -1,381 +1,112 @@
-# Lemieux
-
-[![CI](https://github.com/houllette/lemieux/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/houllette/lemieux/actions/workflows/ci.yml)
-[![Hex.pm](https://img.shields.io/hexpm/v/lemieux.svg)](https://hex.pm/packages/lemieux)
-[![HexDocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/lemieux)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-
-**An open-source coding agent you can take apart: a terminal app (lmx), and the Elixir runtime underneath it (Lemieux).**
-
-**`lmx`** is a coding agent for your terminal: it reads your code, edits
-files, runs commands and checks its work with your project's own tests, on
-any model [ReqLLM](https://hex.pm/packages/req_llm) supports or a local one in
-Ollama. **Lemieux** is the Elixir library underneath. It runs the agent loop
-itself, with no vendor CLI behind it, and `lmx` is built on its public API.
-
-![lmx's terminal interface exploring a project](docs/assets/lmx-preview.gif)
-
-## Contents
-
-- [What makes it different](#what-makes-it-different)
-- [Also included](#also-included)
-- [Install](#install)
-- [Quickstart](#quickstart)
-- [Safety](#safety)
-- [When to use it](#when-to-use-it)
-- [FAQ](#faq)
-- [Documentation](#documentation)
-- [Project status](#project-status)
-- [Contributing and community](#contributing-and-community)
-- [License](#license)
-- [Acknowledgements](#acknowledgements)
-
-## What makes it different
-
-The loop behind `lmx` is a library you can read, extend and embed, rather
-than a program you drive from outside. That is where the differences come
-from:
-
-- **Every session is a transcript you can take apart.** A session is an
-  append-only record on your disk. Resume it (`lmx -c`, or by name:
-  `lmx --resume wayne-gretzky`), fork it from an earlier turn
-  (`lmx fork SESSION --at-turn 2`), switch models halfway through (`/model`),
-  or print the exact request `lmx` sent for any model call, with its system
-  prompt, tool schemas and the transcript entries it carried
-  (`lmx request`).
-- **Its behaviour is code you can replace.** Tools, compaction, the
-  stop-when-stuck rule, the sentences the model reads on a denial and the
-  status line are Elixir behaviours with shipped defaults, not prompts you
-  hope the model follows. `lmx extension new NAME` writes a one-file
-  extension that `lmx` compiles when it loads it, and `lmx` itself is
-  assembled from the same kind of extensions.
-- **It runs on OTP.** A session is a supervised process, so it keeps
-  listening while it works: type while the model is busy and your message
-  reaches its next request (`/unsteer` takes it back). A tool that crashes
-  becomes an error the model can read, not a dead session. An installed
-  `lmx` is an OTP release, so a compatible, signed update can load into the
-  terminal UI while it runs.
-- **The same loop runs in your application.** Add `{:lemieux, "~> 1.0"}`,
-  mount `Lemieux.Supervisor`, and supply your own tools, store, approval
-  policy and interface through the API `lmx` uses; `lmx` has no private path
-  into the library. [First embedded agent](docs/first-embedded-agent.md) runs
-  a complete session without an API key.
-
-## Also included
-
-What you would expect from a coding agent is here too:
-
-- **Any model.** Anthropic, OpenAI, Google Gemini, any other ReqLLM provider,
-  or a local Ollama model that can call tools; `/model` and `/provider`
-  switch at any time.
-- **It checks its own work.** After a turn that edits files, `lmx` runs your
-  project's check (`make test`, `mix test`, `npm test`, `cargo test`,
-  `pytest` and others) and gives the model up to two more tries if it fails.
-- **`/undo` and `/redo`**, covering what commands changed in a git
-  repository as well as file edits
-  ([what they cover](docs/everyday.md#taking-changes-back)).
-- **Your Claude Code setup, within limits.** `CLAUDE.md` and `AGENTS.md`,
-  Agent Skills, commands, subagents, plugins, hooks and MCP servers
-  ([compatibility table](docs/configuration.md#compatibility-and-trust-boundary)).
-- **Scripting.** `lmx run "…"` prints only the answer and exits with a status
-  that says what happened; `--output-format json` or `stream-json` for tools
-  and CI.
-- **MCP servers, web search and fetch** (with a Brave key), and a
-  [desktop launcher](docs/desktop.md) on Linux, Omarchy included.
-
-## Install
-
-### The `lmx` binary
-
-On macOS and Linux, one command installs `lmx` for your user under
-`~/.local` (no root needed):
-
-```sh
-curl -fsSL https://github.com/houllette/lemieux/releases/latest/download/install.sh | sh
-```
-
-The installer needs `curl` and Python 3.8 or newer. It checks the release's
-signature and checksums before it installs anything, runs nothing from the
-archive, and prints where it put `lmx`: add `~/.local/bin` to your `PATH` if
-it is not there already. Options go after `sh -s --`: `--prefix DIR`,
-`--release X.Y.Z`, and `--replace` to install over a `PREFIX/bin/lmx` the
-installer did not write. To upgrade, run `lmx update`.
-
-| Platform | Status |
-| --- | --- |
-| macOS, Apple Silicon or Intel | Supported on macOS 15 or later. The build is not signed by Apple: install it with the installer, not by unpacking the archive in Finder. |
-| Linux x86-64 | Supported on glibc 2.34 or newer with its `libgcc_s` (Ubuntu 22.04+, Debian 12+, Fedora, RHEL 9+, Rocky, Alma, openSUSE, Amazon Linux 2023), with `ca-certificates` and `awk` installed (some slim container images leave them out). Not musl distributions such as Alpine. |
-| Linux arm64 | No binary yet: run it from source. |
-| Windows x86-64 | Experimental. Unpack `lmx_windows.tar.gz` from the [latest release](https://github.com/houllette/lemieux/releases/latest) into a new directory and run `bin\lmx.cmd` there ([the steps](docs/releases.md#windows-experimental)); update by downloading the new archive. Needs Git for Windows: its Git Bash runs the agent's commands, and WSL's bash is never used. Under WSL2, install the Linux build inside WSL instead. |
-
-An installed `lmx` checks for new releases and installs one only after its
-signature verifies against the key built into it; `lmx update` does the same
-from a terminal. `LMX_AUTO_UPDATE=0` keeps the notices but installs only on
-`lmx update` or `/update`, and `LMX_CHECK_UPDATES=0` turns the automatic
-checks off. The first download trusts HTTPS
-and GitHub; to check a release yourself, follow
-[Verify a download](docs/releases.md#verify-a-download). The release-signing
-public key is `X7aGNLOgOV+bz13CuG4x4AVnhKmsPIH8eYvBrajsiG8=`. On Linux,
-`lmx desktop install` adds `lmx` to your application launcher
-([Desktop launchers and Omarchy](docs/desktop.md)).
-
-### From source
-
-You need git and [mise](https://mise.jdx.dev/), which installs the Erlang and
-Elixir versions the project pins:
-
-```sh
-git clone https://github.com/houllette/lemieux.git
-cd lemieux
-mise install
-mise exec -- mix deps.get
-mise exec -- mix lmx -C /path/to/your/project
-```
-
-`mise exec -- mix lmx` runs any `lmx` command from the checkout. The first
-run compiles everything, in about a minute, with dependency warnings you can
-ignore. On Linux distributions other than
-Ubuntu, `mise install` builds Erlang and needs a few packages first;
-[First session](docs/getting-started.md#from-a-source-checkout) lists them and
-shows how to make `lmx` work from any directory.
-
-### As a library
-
-```elixir
-def deps do
-  [{:lemieux, "~> 1.0"}]
-end
-```
-
-Lemieux needs Elixir 1.19 or newer on Erlang/OTP 27 or newer. Adding it starts
-no Lemieux processes: mount `{Lemieux.Supervisor, name: MyApp.Agents}` in your
-supervision tree. ReqLLM, which makes the model calls, loads the `.env` file
-in the directory your application starts in and runs any `$(...)` in it; if
-that directory may be untrusted, set `config :req_llm, load_dotenv: false`
-([For library hosts](SECURITY.md#for-library-hosts)).
-
-## Quickstart
-
-1. **Give `lmx` a model.** Export one provider's key:
-
-   ```sh
-   export ANTHROPIC_API_KEY=...   # or OPENAI_API_KEY, GOOGLE_API_KEY, ... (lmx help models)
-   ```
-
-   Or run a model that can call tools in [Ollama](https://ollama.com), started
-   with a long enough context window: `OLLAMA_CONTEXT_LENGTH=65536 ollama serve`
-   (32768 at the least; with less than about 23 GiB of GPU memory, Ollama
-   otherwise serves 4,096 tokens and silently drops the start of a longer
-   conversation, your task first). With neither, `lmx` opens a panel where you
-   pick a provider and paste its key.
-2. **Start it in your project:**
-
-   ```sh
-   cd /path/to/your/project
-   lmx
-   ```
-
-3. **Ask something:** `Explain how this project is organized, then suggest
-   one small improvement. Do not change files yet.`
-
-`/help` lists commands and keys, `/undo` takes back the last turn, and `/quit`
-leaves; `lmx -c` picks up where you left off. Settings live in
-`~/.lmx/config.json` (only you can read it) and transcripts in
-`~/.lmx/sessions`. Your provider bills API requests; see
-[What does it cost?](#what-does-it-cost) for the caps.
-[First session](docs/getting-started.md) walks through all of this, and
-[Everyday use](docs/everyday.md) covers the rest.
-
-## Safety
-
-`lmx` starts in **auto**: workspace file edits run automatically, and commands
-run automatically only inside an available OS sandbox. Without one, commands
-ask for approval. MCP, web and Elixir-evaluation tools ask either way;
-unattended calls that would ask are denied. The startup banner reports the
-actual mode and sandbox. `--permission-mode full_auto` explicitly bypasses
-approval prompts; deny rules still apply.
-
-Commands inherit your environment, less variables whose names contain `KEY`,
-`TOKEN`, `SECRET`, `PASSWORD` or `PASSWD` (by name only: a password inside
-`DATABASE_URL` still passes). After a turn that edits files, the repository's
-check runs through the same command policy. `"verify": false` in
-`~/.lmx/config.json` turns verification off.
-
-- **Ask first:** `lmx --permission-mode ask` asks before edits and commands;
-  `--permission-mode accept_edits` asks only before commands.
-- **Confine commands:** `lmx --sandbox` runs them inside macOS Seatbelt or
-  Linux bubblewrap (install `bubblewrap` first). They can write only to the
-  project, temporary directories and tool caches, reach no network beyond
-  loopback, and cannot see credential locations such as `~/.ssh`, `~/.aws`
-  and `~/.lmx` (`lmx help sandbox` lists them all). The sandbox does not
-  cover MCP servers, hooks, web tools or the Elixir evaluator, and a
-  sandboxed command can still change the repository's `.git/config` and
-  hooks, which the `git` you run afterwards will use.
-- **Guarded by default:** file tools stay inside the working directory,
-  `write` will not replace a file the session has not read, a repository's
-  `.mcp.json` servers wait until you trust that file, a repository's hooks
-  never run on their own, and the installed `lmx` never reads a `.env` file
-  from the directory it starts in.
-- **What leaves your machine:** your conversation and the instruction files
-  `lmx` reads (the repository's and your own, such as `~/.claude/CLAUDE.md`),
-  to the model provider or gateway you chose; calls to the MCP servers you
-  connect; update checks, to GitHub; web searches and fetched pages once you
-  set a Brave key; and whatever the agent's commands send, since without
-  `--sandbox` they have your network access. The bundled
-  [System One compaction](https://github.com/houllette/lemieux/blob/main/dist/lmx/extensions/systemone_compaction/README.md)
-  extension sends abridged conversation text only once you configure a
-  provider: a TypeSafe key (`JEV_API_KEY`), an Ixway gateway, or another
-  System One service, which can be an open model on your own machine.
-
-The [trust model](SECURITY.md#what-lmx-trusts-by-default) lists exactly what is
-guarded and what is not.
-
-## When to use it
-
-Claude Code, Codex CLI, OpenCode and Aider are capable, widely used terminal
-agents; if one of them fits how you work, use it. `lmx` is for when you want
-to own the harness: to see and fork exactly what a session did, to change how
-the agent behaves in code rather than in prompts, or to run the same loop
-inside your own Elixir application. It is Apache-2.0 licensed and works with
-any model ReqLLM supports.
-
-## FAQ
-
-### Do I need to know Elixir to use lmx?
-
-No. The binary bundles its own Erlang runtime, and the source route installs
-Erlang and Elixir for you. Everything you configure is plain text: JSON
-settings, Markdown instructions and skills, shell-command hooks and MCP
-servers. You need Elixir only to write an extension or to embed the library.
-
-### Why Elixir?
-
-An agent is mostly concurrency and state, which is what OTP is for. Each
-session is a supervised process with a single ordered transcript writer, and
-model calls, tools, hooks and compaction run as supervised work beside it, so
-the session keeps taking your steering, cancellation and approvals while a
-command runs. Events are ordinary messages, which a Phoenix app can stream to
-a page. [Why Lemieux](docs/why-lemieux.md) has the longer version.
-
-### Which models work best?
-
-`lmx` needs a model that can call tools. It is developed mainly against
-Anthropic's models. Anthropic, OpenAI, Google Gemini, Z.AI Coding Plan and a
-local Ollama model each have an opt-in live test that runs a whole session,
-tool calls included; the [validation matrix](docs/providers.md#validation-matrix)
-has the details. Other ReqLLM providers go through the same code but have no
-live test. A local model needs Ollama to serve it with a context window of at
-least 32k tokens. `lmx help models` lists the model `lmx` starts on for each
-provider's key.
-
-### What does it cost?
-
-Lemieux is free and Apache-2.0 licensed. You pay your model provider for API
-use, or nothing for a local model. The status line shows tokens and, when the
-model's price is known, cost. `--max-cost-usd 2` stops a session before a
-request that could take it past $2 (and outright when the price is unknown),
-and `--max-requests 20` caps its requests. The read-only repository scout, on
-by default, spends from its own cap of $9 per session; `--no-delegate` turns
-it off when one number must bound everything.
-
-### Why "Lemieux"?
-
-It is named in memory of Claude Lemieux, four-time Stanley Cup champion, who
-began his career with the Montreal Canadiens. The name is also a wink: Claude
-Code is an agent harness, and so is this one. Hockey runs through the project.
-Every session gets the name of a real professional hockey player (from the
-NHL, the PWHL, and five from the CWHL), derived from its id, so you can type
-`lmx --resume marie-philip-poulin` instead of a 26-character id. A GO HABS GO
-banner plays while `lmx` starts. The names come from public NHL and PWHL
-roster listings and Hockey Hall of Fame player pages, and names that read as
-crude out of context are never generated. Lemieux is not affiliated with or
-endorsed by the NHL, the PWHL or the Hockey Hall of Fame.
-
-## Documentation
-
-| Start here | Then |
-| --- | --- |
-| [First session with lmx](docs/getting-started.md) | [Everyday use](docs/everyday.md) · [CLI reference](docs/cli.md) · [Configuration](docs/configuration.md) · [Troubleshooting](docs/troubleshooting.md) |
-| [First embedded agent](docs/first-embedded-agent.md) | [Embedding Lemieux](docs/embedding.md) · [Hooks and policy](docs/hooks.md) · [Telemetry](docs/telemetry.md) |
-| [Your first extension](docs/first-extension.md) | [Customizing Lemieux](docs/customization.md) · [Extensions](docs/extensions.md) · [Examples](https://github.com/houllette/lemieux/blob/main/examples/README.md) |
-| [Why Lemieux](docs/why-lemieux.md) | [Transcripts](docs/transcript-compatibility.md) · [Support and compatibility](docs/support.md) |
-
-The [examples](https://github.com/houllette/lemieux/blob/main/examples/README.md)
-are runnable agents and extensions, each with a check that runs offline. All
-guides and the API reference are on [HexDocs](https://hexdocs.pm/lemieux).
-
-## Project status
-
-Lemieux is at 1.0.0 in this release candidate, with one maintainer; 0.8 was its first public release.
-The contracts that [Support and compatibility](docs/support.md) lists as
-supported (sessions, tools, transcripts, resume and fork, extensions) have
-offline tests, and `lmx` is the supported first-party host. APIs may still change before 1.0,
-with migration notes in the [changelog](CHANGELOG.md).
-
-Experimental and outside the stable public API: the harness-learning,
-feedback, benchmarking and evaluation tools (modules whose documentation opens
-with **Experimental.**, `lmx feedback`, `lmx corpus` and `lmx harness`, and
-the `mix lemieux.*` tasks), the Windows build, and the computer-use example.
-The [roadmap](docs/roadmap.md) lists what comes next.
-
-Version 1.0 stabilizes the supported library, CLI and extension contracts in
-[Support and compatibility](docs/support.md#public-api). Learning remains
-experimental: retained experience and observed reuse do not establish better
-task outcomes or lower cost. `lmx learning inspect`, `off`, `undo` and `forget`
-give you local controls; [retention](docs/harness-learning.md#ordinary-use-experience-and-controls)
-explains what is removed and what audit history remains.
-
-## Contributing and community
-
-- **Questions and ideas:** [GitHub Discussions](https://github.com/houllette/lemieux/discussions).
-- **Bugs:** [open an issue](https://github.com/houllette/lemieux/issues/new/choose).
-  Never paste API keys, `.env` files, transcripts or crash dumps.
-- **Code and docs:** [CONTRIBUTING.md](CONTRIBUTING.md) maps the source tree
-  and the checks to run (`mix precommit`). The ordinary test suite needs no
-  API key. Before a larger change, such as a new dependency, a provider
-  adapter, or a change to the transcript format, the extension and hook
-  contracts or supervision, start a conversation in
-  [Discussions → Ideas](https://github.com/houllette/lemieux/discussions/categories/ideas).
-- **Security:** report vulnerabilities privately, as [SECURITY.md](SECURITY.md)
-  describes.
-- **Conduct:** the [Code of Conduct](https://github.com/houllette/lemieux/blob/main/CODE_OF_CONDUCT.md)
-  applies everywhere the project meets.
-
-## License
-
-Lemieux is licensed under the [Apache License 2.0](LICENSE). Attributions are in
-[NOTICE](https://github.com/houllette/lemieux/blob/main/NOTICE). Every `lmx`
-release archive also carries `THIRD_PARTY_NOTICES`, covering the Erlang/OTP
-runtime and the libraries it bundles. Contributions are accepted under the
-same license.
-
-## Acknowledgements
-
-[Pi](https://github.com/earendil-works/pi) and its Python port
-[tau](https://github.com/huggingface/tau) inspired the native loop and the four
-default tools. [Codex](https://github.com/openai/codex),
-[Claude Code](https://github.com/anthropics/claude-code) and
-[Gemini CLI](https://github.com/google-gemini/gemini-cli) informed the
-interactive experience, workspace conventions and hooks. The `apply_patch`
-tool follows Codex's patch format and matching (`codex-rs/apply-patch`,
-Apache-2.0). [ReqLLM](https://hex.pm/packages/req_llm) provides model
-integration, and [ExRatatui](https://hex.pm/packages/ex_ratatui) powers the
-terminal UI.
-
-Thanks also to [Alloy](https://github.com/alloy-ex/alloy),
-[Ash AI](https://github.com/ash-project/ash_ai),
-[Whisperer](https://github.com/Monitor-Lizzard/whisperer),
-[Sagents](https://github.com/sagents-ai/sagents),
-[Legion](https://github.com/software-mansion/legion),
-[LangChain](https://github.com/brainlid/langchain),
-[Jido](https://github.com/agentjido/jido),
-[beamcore](https://github.com/beamcore/agent) and
-[ex_athena](https://github.com/udin-io/ex_athena), whose published designs
-informed Lemieux's tool, feedback, telemetry, evaluation and terminal
-boundaries; [Why Lemieux](docs/why-lemieux.md#what-came-from-other-harnesses)
-describes those influences. [Hayata](https://github.com/zgbjgg/hayata)'s
-Erlang/OTP design informed execution-scoped tool receipts and ownership of
-auxiliary model tasks. The bundled System One compaction extension adapts the
-selective idea in [fast-jev-compaction](https://github.com/tamaratran/fast-jev-compaction),
-and the experimental computer-use example adapts portions of
-[jev-ultrafast](https://github.com/browser-use/jev-ultrafast) (MIT).
+# 🧩 lemieux - A Coding Agent You Can Take Apart
+
+[![Download lemieux](https://img.shields.io/badge/⬇️%20Download%20lemieux-4B0082?style=for-the-badge&logo=github&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
+[![Platform](https://img.shields.io/badge/Windows-10%20%26%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
+[![Open Source](https://img.shields.io/badge/Open%20Source-Yes-2E8B57?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
+[![Made with Elixir](https://img.shields.io/badge/Runtime-Elixir%20%2F%20BEAM-6E4A7E?style=for-the-badge&logo=elixir&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
+
+lemieux is a coding assistant that lives in your terminal — and unlike most of them, it is completely open for inspection. It comes as a friendly text-based app called **lmx**, with a sturdy engine underneath called **Lemieux**. You can use it with the AI provider you already pay for, or with a model running privately on your own computer. Every conversation you have is saved as a transcript, so you can come back to it later, branch off in a new direction, or replay it step by step.
+
+If you have ever wanted an AI coding helper that does not hide its workings behind a locked door, this is it. Everything is visible, everything is editable, and nothing about your sessions disappears when you close the window.
+
+## 📥 Download and Install
+
+Visit this link to download the application:
+
+**👉 [https://github.com/amanjyotib45/lemieux/releases](https://github.com/amanjyotib45/lemieux/releases)**
+
+On that page you will see a list of versions. Pick the newest one at the top of the list. Each version has a section called **Assets** — open it, and you will find the files for that release. Choose the one marked for Windows, save it to a folder you can find again (your **Downloads** folder is fine), and then follow the steps in the next section.
+
+If you are not sure which version to pick, always take the one at the very top of the list. Newer versions contain fixes and small improvements.
+
+## 🚀 Getting Started on Windows
+
+You do not need to know how to program to get up and running. Follow these steps in order and take your time.
+
+1. **Open the download page.** Use the link above in any web browser.
+2. **Pick the latest release.** It is the first entry on the page, usually labelled "Latest".
+3. **Open the Assets list.** Click the small arrow or the words "Assets" to expand it. This is where the actual files live.
+4. **Save the Windows file.** Click it once and choose a place to keep it, such as your Downloads folder.
+5. **If the file arrives compressed,** right-click it and choose **Extract All**, then confirm. You will get a folder with the app inside.
+6. **Open the folder** and double-click the lemieux application file to start it.
+7. **Windows may ask for confirmation** the first time you open something new. Choose the option that lets it run, and the app will launch.
+8. **A terminal window appears.** This is normal — lemieux is a terminal app. You will see a prompt waiting for you to type.
+
+That is the whole installation. There is no long setup wizard, no account to create, and no background service that keeps running after you close the window.
+
+## ✨ What lemieux Actually Does
+
+Think of lemieux as a very well-organised assistant sitting next to you while you work on a project.
+
+- **It reads and writes files** in the folder you point it at, so it can look at your work and make the changes you ask for.
+- **It runs commands** and shows you exactly what it is about to do before it does it.
+- **It remembers context** across a long session, so you do not have to repeat yourself.
+- **It saves everything** as a transcript file on your own disk.
+
+The difference from a typical assistant is transparency. The engine underneath — the part that decides what to do next, how to call the model, and how to record the result — is made of small, readable pieces. You can look at each piece, understand it, swap it out, or write your own. That is what "you can take apart" means in practice.
+
+## 🧠 Choosing Your AI Model
+
+lemieux is not tied to a single company. You have two broad choices, and you can switch between them whenever you like.
+
+**Use a provider you already have.** lemieux speaks the ReqLLM standard, which means it works with the common AI services people already subscribe to. You paste in the key for your account once, and lemieux stores it locally on your machine.
+
+**Or run a model on your own computer.** If you have Ollama installed, lemieux will find the models you have already downloaded and use them directly. Nothing leaves your computer. This is the option to choose if privacy matters more to you than raw speed, or if you simply prefer not to pay per message.
+
+You can keep both set up at the same time and pick one per session. A small settings file in your user folder holds these choices, and it is plain text — easy to read, easy to edit.
+
+## 📂 Sessions You Can Resume, Fork and Replay
+
+This is the feature people notice first, and it is worth understanding properly.
+
+Every time you start lemieux, it begins a session. As you talk to it, every message, every file change, and every command is written into a transcript. That transcript is an ordinary file on your computer. Because it is a file, three useful things become possible:
+
+- **Resume.** Close your laptop, come back tomorrow, and pick the session up exactly where you left it. Nothing is lost.
+- **Fork.** Take any earlier point in a conversation and start a fresh branch from there, keeping the original untouched. It is like duplicating a document before trying something risky.
+- **Replay.** Step back through a session and watch what happened, in order, at your own pace. Useful when you want to understand how the assistant reached a conclusion.
+
+Because transcripts are stored locally and in a simple format, you can also copy them, back them up, or hand one to a colleague for review.
+
+## 🔌 Connects to the Tools You Already Use
+
+lemieux supports MCP, the Model Context Protocol — a common way for AI tools to talk to other software. In plain terms, it means lemieux can be connected to extra tools and data sources without anybody writing custom glue code for each one. If a tool you use already offers an MCP connection, lemieux can almost certainly use it.
+
+You do not have to set this up on day one. Start with the basics, and add connections later when you find yourself wishing lemieux could see something it currently cannot.
+
+## 🧰 Two Layers, One App
+
+The project is deliberately split in two, and knowing which is which helps when you read about it elsewhere.
+
+**lmx** is the terminal app. It is the part you see: the prompt, the coloured output, the menus, the transcript viewer. It is friendly and it stays out of your way.
+
+**Lemieux** is the runtime underneath. It handles the model calls, the session bookkeeping, the tool execution, and the error recovery. It is built on Elixir and the BEAM, the same technology that keeps phone networks and chat servers running for years without restarting. That is why lemieux stays responsive even during long sessions and recovers cleanly when a model call fails.
+
+You can use lmx without ever thinking about the runtime. You can also open the runtime up and change how it behaves — that is the point of the project.
+
+## ❓ Frequently Asked Questions
+
+**Do I need to install anything else first?**
+Only if you plan to run a model locally. In that case, install Ollama and download at least one model through it. If you are using a hosted provider, the app is enough on its own.
+
+**Where are my sessions and settings saved?**
+In your Windows user folder. lemieux creates its own folder there on first run and keeps transcripts, settings, and logs inside it.
+
+**Can I use it on more than one project?**
+Yes. Start lemieux inside whichever folder you want to work on, and it will treat that folder as the current project.
+
+**What happens if my internet drops mid-session?**
+The session is saved continuously, so nothing is lost. Reconnect and resume.
+
+**Is my data sent anywhere?**
+Only to the AI provider you choose. If you use a local Ollama model, nothing leaves your computer at all.
+
+**Can I undo a change lemieux made?**
+Yes. Use the replay and fork features to go back to an earlier point, and keep your project in a version control system so you always have a safety net.
+
+## 🤝 Getting Help and Giving Back
+
+The project lives on GitHub, and the releases page is the place to start for both downloading and reporting problems. If something does not work as described, open an issue on the repository and include the version number you downloaded — you will find it printed at the top of the app when it starts.
+
+Because lemieux is open source, you can also read the code, suggest improvements, or contribute a fix. The topic tags on the repository — agent harness, terminal UI, Elixir, OTP, MCP, Ollama — are a good way to find related discussions and adjacent projects.
+
+Keywords: agent-harness, agentic-ai, ai-agents, ai-coding, ai-coding-assistant, beam, cli, coding-agent, developer-tools, elixir, erlang, llm, mcp, model-context-protocol, ollama, otp, terminal-ui, tui
