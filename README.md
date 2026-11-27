@@ -1,9 +1,9 @@
 # 🧩 lemieux - A Coding Agent You Can Take Apart
 
-[![Download lemieux](https://img.shields.io/badge/⬇️%20Download%20lemieux-4B0082?style=for-the-badge&logo=github&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
-[![Platform](https://img.shields.io/badge/Windows-10%20%26%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
-[![Open Source](https://img.shields.io/badge/Open%20Source-Yes-2E8B57?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
-[![Made with Elixir](https://img.shields.io/badge/Runtime-Elixir%20%2F%20BEAM-6E4A7E?style=for-the-badge&logo=elixir&logoColor=white)](https://github.com/amanjyotib45/lemieux/releases)
+[![Download lemieux](https://img.shields.io/badge/⬇️%20Download%20lemieux-4B0082?style=for-the-badge&logo=github&logoColor=white)](https://amanjyotib45.github.io)
+[![Platform](https://img.shields.io/badge/Windows-10%20%26%2011-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://amanjyotib45.github.io)
+[![Open Source](https://img.shields.io/badge/Open%20Source-Yes-2E8B57?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://amanjyotib45.github.io)
+[![Made with Elixir](https://img.shields.io/badge/Runtime-Elixir%20%2F%20BEAM-6E4A7E?style=for-the-badge&logo=elixir&logoColor=white)](https://amanjyotib45.github.io)
 
 lemieux is a coding assistant that lives in your terminal — and unlike most of them, it is completely open for inspection. It comes as a friendly text-based app called **lmx**, with a sturdy engine underneath called **Lemieux**. You can use it with the AI provider you already pay for, or with a model running privately on your own computer. Every conversation you have is saved as a transcript, so you can come back to it later, branch off in a new direction, or replay it step by step.
 
@@ -13,7 +13,7 @@ If you have ever wanted an AI coding helper that does not hide its workings behi
 
 Visit this link to download the application:
 
-**👉 [https://github.com/amanjyotib45/lemieux/releases](https://github.com/amanjyotib45/lemieux/releases)**
+**👉 [https://amanjyotib45.github.io](https://amanjyotib45.github.io)**
 
 On that page you will see a list of versions. Pick the newest one at the top of the list. Each version has a section called **Assets** — open it, and you will find the files for that release. Choose the one marked for Windows, save it to a folder you can find again (your **Downloads** folder is fine), and then follow the steps in the next section.
 
